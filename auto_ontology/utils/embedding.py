@@ -29,6 +29,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterator, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from openai import APIStatusError, Omit, OpenAI
@@ -158,6 +159,10 @@ def _base_url(endpoint: str) -> str:
     return url.removesuffix("/embeddings")
 
 
+def _uses_openai_embeddings(params: EmbedParams) -> bool:
+    return urlsplit(params.embed_invoke_url).hostname == "api.openai.com"
+
+
 def _new_client(params: EmbedParams, http_client: httpx.Client | None = None) -> OpenAI:
     return OpenAI(
         base_url=_base_url(params.embed_invoke_url),
@@ -239,15 +244,19 @@ def embed_texts(
     prefix = _text_prefix(params.model_name, input_type)
 
     def _embed_batch(indices: tuple[int, ...]) -> None:
-        response = client.embeddings.create(
-            model=params.model_name,
-            input=[prefix + _no_inline_images(stripped[i]) for i in indices],
-            encoding_format="float",
-            extra_body={
+        request: dict[str, Any] = {
+            "model": params.model_name,
+            "input": [prefix + _no_inline_images(stripped[i]) for i in indices],
+            "encoding_format": "float",
+        }
+        if not _uses_openai_embeddings(params):
+            request["extra_body"] = {
                 "input_type": input_type,
                 "truncate": "END",
                 "modality": params.embed_modality,
-            },
+            }
+        response = client.embeddings.create(
+            **request,
             timeout=timeout or params.request_timeout_s,
             extra_headers=None if params.api_key else _NO_AUTH,
         )

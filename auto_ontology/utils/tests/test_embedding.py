@@ -109,6 +109,27 @@ def test_the_request_carries_the_nvidia_fields(endpoint, input_type: str) -> Non
     }
 
 
+def test_openai_embeddings_omit_nvidia_specific_fields(endpoint) -> None:
+    seen = endpoint(_ok)
+
+    embed_texts(
+        ["orders"],
+        _params(
+            model_name="text-embedding-3-small",
+            embed_invoke_url="https://api.openai.com/v1",
+        ),
+        "passage",
+    )
+
+    [request] = seen
+    assert request.url.path == "/v1/embeddings"
+    assert json.loads(request.content) == {
+        "model": "text-embedding-3-small",
+        "input": ["orders"],
+        "encoding_format": "float",
+    }
+
+
 @pytest.mark.parametrize("input_type", ["passage", "query"])
 def test_a_model_that_ignores_input_type_gets_it_as_a_text_prefix(
     endpoint, input_type: str
